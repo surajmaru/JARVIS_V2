@@ -1,0 +1,13 @@
+fastapi
+uvicorn[standard]
+ollama>=0.5
+psutil
+pyserial
+pyautogui
+screen-brightness-control
+pygetwindow
+Pillow
+sounddevice
+numpy
+edge-tts>=7.3.1
+SpeechRecognition
