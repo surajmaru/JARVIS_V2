@@ -1,7 +1,9 @@
 """Everything JARVIS can do. Add a function, list it in TOOLS, done."""
-import os, shutil, subprocess, webbrowser
+import logging, os, subprocess
 from datetime import datetime
 import psutil
+logger = logging.getLogger("jarvis")
+logger.addHandler(logging.NullHandler())
 
 def get_datetime() -> str:
     """Get the current local date and time."""
@@ -24,18 +26,8 @@ def open_app(name: str) -> str:
     Args:
         name: one of notepad, calculator, chrome, vscode, cmd
     """
-    key = name.lower().replace(" ", "")
-    if key == "vscode":
-        code = shutil.which("code")
-        if not code:
-            return "VS Code is not on PATH."
-        subprocess.Popen([code])
-    else:
-        target = {"notepad": "notepad", "calculator": "calc", "chrome": "chrome", "cmd": "cmd"}.get(key)
-        if not target:
-            return f"I can't open {name} yet."
-        os.startfile(target)
-    return f"Opened {name}."
+    import extras
+    return extras.launch_app(name)
 
 def open_website(url: str) -> str:
     """Open a website in the browser.
@@ -45,7 +37,7 @@ def open_website(url: str) -> str:
     """
     if not url.startswith(("https://", "http://")):
         url = "https://" + url
-    webbrowser.open(url)
+    extras.open_url(url)
     return f"Opened {url}"
 
 def set_brightness(percent: int) -> str:
@@ -59,18 +51,31 @@ def set_brightness(percent: int) -> str:
     sbc.set_brightness(value)
     return f"Brightness set to {value}%."
 
+def _send_media_key(key: int, presses: int):
+    if os.name == "nt":
+        import ctypes
+        user32 = ctypes.windll.user32
+        user32.keybd_event.argtypes = [ctypes.c_ubyte, ctypes.c_ubyte, ctypes.c_uint, ctypes.c_void_p]
+        for _ in range(presses):
+            user32.keybd_event(key, 0, 0x0001, None)
+            user32.keybd_event(key, 0, 0x0001 | 0x0002, None)
+        return
+    import pyautogui
+    names = {0xAF: "volumeup", 0xAE: "volumedown", 0xAD: "volumemute"}
+    pyautogui.press(names[key], presses=presses)
+
 def change_volume(direction: str) -> str:
     """Change the system volume.
 
     Args:
         direction: one of up, down, toggle_mute
     """
-    import pyautogui
-    key = {"up": "volumeup", "down": "volumedown", "toggle_mute": "volumemute"}.get(direction)
-    if not key:
+    keys = {"up": 0xAF, "down": 0xAE, "toggle_mute": 0xAD}
+    key = keys.get(direction)
+    if key is None:
         return "Direction must be up, down or toggle_mute."
-    pyautogui.press(key, presses=1 if direction == "toggle_mute" else 5)
-    return f"Volume {direction} done."
+    _send_media_key(key, 1 if direction == "toggle_mute" else 5)
+    return "Mute toggled." if direction == "toggle_mute" else f"Volume {direction} adjusted."
 
 _esp = None
 
@@ -125,13 +130,28 @@ TOOLS = {f.__name__: f for f in (get_datetime, system_stats, open_app, open_webs
 import extras
 TOOLS.update({f.__name__: f for f in extras.MODEL_TOOLS})
 # never run without confirmation
-RISKY = {"power", "delete_file", "update_file", "send_whatsapp"}
+RISKY = {"power", "delete_file", "update_file", "send_whatsapp", "run_file"}
 
-def run(name: str, args: dict) -> str:
+LOCAL_ONLY = {"keys": extras.keys, "unlock_pc": extras.unlock_pc, "run_file": extras.run_file,
+              "restore_file": extras.restore_file, "open_file": extras.open_file, "open_folder": extras.open_folder,
+              "open_target": extras.open_target, "current_info": extras.current_info,
+              "reject_bulk_delete": extras.reject_bulk_delete}
+
+def run(name: str, args: dict, trusted: bool = True):
+    """trusted=False is for tool calls that came from the model: it may only use the tools it was offered."""
     try:
-        extra = {"keys": extras.keys, "unlock_pc": extras.unlock_pc}
-        return (TOOLS.get(name) or extra[name])(**args)
-    except KeyError:
-        return f"No tool called {name}."
+        fn = TOOLS.get(name) or (LOCAL_ONLY.get(name) if trusted else None)
+        if fn is None:
+            return f"No tool called {name}."
+        return fn(**args)
+    except ValueError as e:
+        return str(e)
+    except FileNotFoundError as e:
+        logger.exception("Tool %s could not find a required file", name)
+        return f"{name} couldn't find a required file or program: {e}"
+    except PermissionError:
+        logger.exception("Permission denied while running tool %s", name)
+        return "Windows won't let me touch that file. It may be open in another program."
     except Exception as e:
+        logger.exception("Tool %s failed", name)
         return f"{name} failed: {e}"

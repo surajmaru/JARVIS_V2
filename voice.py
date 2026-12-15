@@ -122,7 +122,7 @@ def set_busy(on):
 
 def start_auto(device, on_text, on_level, on_state):
     """Hands-free: listen all the time, answer each sentence once you stop talking."""
-    global _run, _quiet_until
+    global _run
     cancel()
     stop, cancelled = threading.Event(), threading.Event()
     _run = (stop, cancelled)

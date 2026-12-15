@@ -1,0 +1,6 @@
+__pycache__/
+*.py[cod]
+*.tmp
+jarvis.log*
+memory/
+mic.txt

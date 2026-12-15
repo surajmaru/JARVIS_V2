@@ -1,0 +1,1 @@
+huihui_ai/qwen3-abliterated:4b-instruct-2507-q4_K_M

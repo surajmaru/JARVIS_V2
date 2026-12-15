@@ -63,7 +63,8 @@ function queue(raw){
   const text = raw.replace(/```|[*_#`]|https?:\/\/\S+/g, '').trim();
   if(!/[\p{L}\p{N}]/u.test(text)) return;
   speaking = true;
-  waiting.set(seq, {text}); send({type:'tts', n:seq++, text, voice:$('#voice').value});
+  const voice = $('#voice').value;
+  waiting.set(seq, {text, voice}); send({type:'tts', n:seq++, text, voice});
 }
 const audio = new AudioContext();
 for(const ev of ['pointerdown','keydown']) addEventListener(ev, () => audio.resume());
@@ -97,7 +98,13 @@ function playNext(){
     clip(item.data, () => { if(waiting.get(next) === generation) done(); });
   } else {   // offline: use an installed Windows voice
     const u = new SpeechSynthesisUtterance(item.text);
-    u.voice = speechSynthesis.getVoices().find(v => v.localService) || null;
+    const language = item.voice?.slice(0, 2).toLowerCase() ||
+      (/[\u0900-\u097F]/.test(item.text) ? 'hi' : 'en');
+    u.lang = item.voice?.slice(0, 5) || (language === 'hi' ? 'hi-IN' : 'en-IN');
+    const voices = speechSynthesis.getVoices();
+    u.voice = voices.find(v => v.localService && v.lang?.toLowerCase().startsWith(language)) ||
+      voices.find(v => v.lang?.toLowerCase().startsWith(language)) ||
+      voices.find(v => v.localService) || null;
     u.onend = u.onerror = done;
     speechSynthesis.speak(u);
   }
@@ -130,7 +137,7 @@ function connect(){
   ws.onmessage = e => {
     const m = JSON.parse(e.data);
     if(m.type === 'token'){ bubble ??= add(log, ''); bubble.textContent += m.value;
-      energy = .08; feed(m.value); log.scrollTop = log.scrollHeight; }
+      energy = .08; if(!m.silent) feed(m.value); log.scrollTop = log.scrollHeight; }
     if(m.type === 'chat'){ hush(); renderChat(m.value, m.note); }
     if(m.type === 'reset'){ hush(); if(bubble) bubble.textContent = ''; }
     if(m.type === 'state'){ setState(m.value); if(m.value === 'idle'){ feed('', true); bubble = null; if(speaking && playing) setState('speaking'); } }
@@ -153,7 +160,8 @@ function connect(){
     if(m.type === 'stats') $('#stats').innerHTML = Object.entries(m.value).filter(([,v]) => v !== null)
       .map(([k,v]) => `<div class="stat"><span>${k}</span><span>${Math.round(v)}%</span></div><meter max="100" value="${v}"></meter>`).join('');
     if(m.type === 'confirm'){
-      const p = add(log, `Confirm ${m.label}? `);
+      const p = add(log, `${m.label} `);
+      if(m.say) feed(m.say, true);
       for(const [label, yes] of [['Confirm',true],['Cancel',false]]){
         const b = document.createElement('button'); b.textContent = label;
         b.onclick = () => { send({type:'confirm', id:m.id, yes}); p.textContent = `${label}: ${m.label}`; };
@@ -200,7 +208,13 @@ const HELP = `Type, or tap the mic (or press Space) and talk. Examples:
 open chrome, play lofi on youtube, volume down, brightness 40
 turn on light, screenshot, system info, lock my pc, shutdown
 new tab, minimize chrome, type hello, whatsapp name message
-create a file notes, then: write a poem
+search for drone rules, pull out the latest trailer from the web
+sing Sorry by Justin Bieber (opens the official recording on YouTube)
+close this current window
+what's on my screen (one-time, local screen description)
+open Brave, File Explorer, Task Manager, or Settings
+create a file called notes and write a poem about drones
+read it, add milk and eggs, rename it to shopping, run it, delete it
 
 /mic  tap to talk (Space or Ctrl+M)
 /mics  list microphones, /mic 2 to pick one
